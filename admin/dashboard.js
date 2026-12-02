@@ -344,7 +344,7 @@ function renderMinistryApplications(module, search = "") {
     : "Live enrolment list, grouped by the ministry selected by each student.";
   let html = `<section class="mt-4"><div class="module-head"><div><h3>${heading}</h3><p>${description}</p></div><span class="access-pill">${applications.length} application${applications.length === 1 ? "" : "s"}</span></div>`;
   if (ministryApplicationsError) {
-    html += `<div class="notice danger">Could not load ministry applications. Check the ministryApplications read rule. ${escapeHtml(ministryApplicationsError)}</div>`;
+    html += `<div class="notice danger">Could not load ministry applications now please refresh. ${escapeHtml(ministryApplicationsError)}</div>`;
   } else if (!applications.length) {
     html += `<div class="empty">No ministry enrolment applications have been submitted yet.</div>`;
   } else {

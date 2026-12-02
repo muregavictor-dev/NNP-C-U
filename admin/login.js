@@ -36,7 +36,7 @@ loginForm.addEventListener("submit", async (event) => {
 
     if (!allowed) {
       await signOut(auth);
-      throw new Error("This account does not have active dashboard access. Contact the workspace owner.");
+      throw new Error("This account is not allowed. Check your email & password");
     }
 
     loginMessage.className = "mt-3 small text-center text-success";
@@ -48,7 +48,7 @@ loginForm.addEventListener("submit", async (event) => {
     const code = String(error.code || "").toLowerCase();
     loginMessage.className = "mt-3 small text-center text-danger";
     loginMessage.textContent = code.includes("permission_denied") || code.includes("permission-denied")
-      ? "Administrator access could not be checked. Confirm the current database rules, then try again."
+      ? "Administrator access could not be checked. Confirm the credentials, then try again."
       : error.message;
   } finally {
     loginButton.disabled = false;

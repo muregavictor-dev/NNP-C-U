@@ -1,0 +1,12 @@
+{
+  "name": "nnp-cu-website",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
+  "dependencies": {
+    "firebase-admin": "14.6.0",
+    "cloudinary": "2.11.0"
+  }
+}

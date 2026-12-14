@@ -283,8 +283,9 @@ function renderOverview() {
 function renderCollection(module) {
   const definition = definitions[module];
   if (!definition) return;
-  main.innerHTML = `<div class="module-head"><div><h2>${escapeHtml(definition.title)}</h2><p>${escapeHtml(definition.description)}</p></div>${canEditModule(module) ? `<button class="btn btn-green" id="addRecord">＋ Add ${module === "announcements" ? "announcement" : "record"}</button>` : `<span class="access-pill">View only</span>`}</div>${definition.private ? `<div class="notice info mb-3"><strong>Confidential data</strong> All Executives can view records. Editing is limited to that ministry coordinator </div>` : ""}${module === "events" ? `<section class="module-card mb-3"><div class="panel-title"><h3 id="calendarMonth"></h3><div><button class="btn btn-sm btn-outline-secondary" id="calPrev" aria-label="Previous month">‹</button> <button class="btn btn-sm btn-outline-secondary" id="calNext" aria-label="Next month">›</button></div></div><div id="calendarHost"></div></section>` : ""}<section class="module-card"><div class="toolbar"><input class="form-control" id="searchRows" placeholder="Search ${escapeHtml(definition.title.toLowerCase())}" aria-label="Search ${escapeHtml(definition.title)}"><span class="muted ms-auto">Database path: <code>${escapeHtml(definition.path)}</code></span></div><div id="tableHost" class="table-responsive"></div></section>`;
+  main.innerHTML = `<div class="module-head"><div><h2>${escapeHtml(definition.title)}</h2><p>${escapeHtml(definition.description)}</p></div><div class="d-flex gap-2">${module === "media" && canEditModule(module) ? `<button class="btn btn-outline-success" id="uploadPhoto">＋ Upload photo</button>` : ""}${canEditModule(module) ? `<button class="btn btn-green" id="addRecord">＋ Add ${module === "announcements" ? "announcement" : "record"}</button>` : `<span class="access-pill">View only</span>`}</div></div>${definition.private ? `<div class="notice info mb-3"><strong>Confidential data</strong> All Executives can view records. Editing is limited to that ministry coordinator </div>` : ""}${module === "events" ? `<section class="module-card mb-3"><div class="panel-title"><h3 id="calendarMonth"></h3><div><button class="btn btn-sm btn-outline-secondary" id="calPrev" aria-label="Previous month">‹</button> <button class="btn btn-sm btn-outline-secondary" id="calNext" aria-label="Next month">›</button></div></div><div id="calendarHost"></div></section>` : ""}<section class="module-card"><div class="toolbar"><input class="form-control" id="searchRows" placeholder="Search ${escapeHtml(definition.title.toLowerCase())}" aria-label="Search ${escapeHtml(definition.title)}"><span class="muted ms-auto">Database path: <code>${escapeHtml(definition.path)}</code></span></div><div id="tableHost" class="table-responsive"></div></section>`;
   document.getElementById("addRecord")?.addEventListener("click", () => openEditor(module));
+  document.getElementById("uploadPhoto")?.addEventListener("click", openMediaUpload);
   document.getElementById("searchRows").addEventListener("input", (event) => renderTable(module, event.target.value));
   if (module === "events") {
     document.getElementById("calPrev").addEventListener("click", () => { calendarOffset -= 1; renderCalendar(); });
@@ -322,7 +323,7 @@ function renderTable(module, search = "") {
   if (!entries.length) {
     host.innerHTML = `<div class="empty">No ${escapeHtml(definition.title.toLowerCase())} records yet.</div>`;
   } else {
-    host.innerHTML = `<table class="table"><thead><tr>${definition.columns.map((key) => `<th>${escapeHtml(key.replace(/[A-Z]/g, (letter) => ` ${letter}`).replace(/^./, (letter) => letter.toUpperCase()))}</th>`).join("")}${canEditModule(module) ? "<th>Actions</th>" : ""}</tr></thead><tbody>${entries.map(([id, item]) => `<tr>${definition.columns.map((key) => `<td>${["published", "available", "status"].includes(key) ? `<span class="badge-status ${statusClass(item[key])}">${escapeHtml(display(item[key], key))}</span>` : `<span title="${escapeHtml(item[key])}">${escapeHtml(display(item[key], key)).slice(0, 100)}</span>`}</td>`).join("")}${canEditModule(module) ? `<td class="text-nowrap"><button class="btn btn-sm btn-light" data-edit="${escapeHtml(id)}">Edit</button> <button class="btn btn-sm btn-outline-danger" data-delete="${escapeHtml(id)}">Delete</button></td>` : ""}</tr>`).join("")}</tbody></table>`;
+    host.innerHTML = `<table class="table"><thead><tr>${definition.columns.map((key) => `<th>${escapeHtml(key.replace(/[A-Z]/g, (letter) => ` ${letter}`).replace(/^./, (letter) => letter.toUpperCase()))}</th>`).join("")}${canEditModule(module) ? "<th>Actions</th>" : ""}</tr></thead><tbody>${entries.map(([id, item]) => `<tr>${definition.columns.map((key) => `<td>${["published", "available", "status"].includes(key) ? `<span class="badge-status ${statusClass(item[key])}">${escapeHtml(display(item[key], key))}</span>` : `<span title="${escapeHtml(item[key])}">${escapeHtml(display(item[key], key)).slice(0, 100)}</span>`}</td>`).join("")}${canEditModule(module) ? `<td class="text-nowrap"><button class="btn btn-sm btn-light" data-edit="${escapeHtml(id)}" ${item.pendingDeletion === true ? "disabled" : ""}>Edit</button> <button class="btn btn-sm btn-outline-danger" data-delete="${escapeHtml(id)}">${item.pendingDeletion === true ? "Retry delete" : "Delete"}</button></td>` : ""}</tr>`).join("")}</tbody></table>`;
     if (canEditModule(module)) {
       host.querySelectorAll("[data-edit]").forEach((button) => button.addEventListener("click", () => openEditor(module, button.dataset.edit)));
       host.querySelectorAll("[data-delete]").forEach((button) => button.addEventListener("click", () => deleteRecord(module, button.dataset.delete)));
@@ -384,19 +385,168 @@ function display(value, key) {
   return String(value);
 }
 
+function openMediaUpload() {
+  if (!canEditModule("media")) return toast("Your role does not have editing permission for this section.", "error");
+
+  const form = document.createElement("form");
+  form.id = "mediaUploadForm";
+  form.innerHTML = `<div class="mb-3"><label class="form-label" for="mediaUploadFile">Image file</label><input class="form-control" id="mediaUploadFile" name="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required><div class="form-text">JPEG, PNG or WebP; maximum 10 MB.</div></div><div class="mb-3"><label class="form-label" for="mediaUploadTitle">Title</label><input class="form-control" id="mediaUploadTitle" name="title" maxlength="160" required></div><div class="mb-3"><label class="form-label" for="mediaUploadDescription">Description</label><textarea class="form-control" id="mediaUploadDescription" name="description" rows="3" maxlength="2000"></textarea></div><div class="form-check mb-3"><input class="form-check-input" id="mediaUploadPublished" name="published" type="checkbox"><label class="form-check-label" for="mediaUploadPublished">Publish on the public gallery</label></div><div class="progress mb-2" role="progressbar" aria-label="Image upload progress" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="mediaUploadProgress" style="width:0%">0%</div></div><div id="mediaUploadStatus" class="small" role="status" aria-live="polite"></div>`;
+
+  const modal = document.createElement("div");
+  modal.className = "modal fade";
+  modal.tabIndex = -1;
+  modal.innerHTML = `<div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title fs-6">Upload photo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"></div><div class="modal-footer"><button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-sm btn-green" type="submit" form="mediaUploadForm">Upload photo</button></div></div></div>`;
+  modal.querySelector(".modal-body").append(form);
+  document.body.append(modal);
+  const instance = new bootstrap.Modal(modal);
+  const submitButton = modal.querySelector('button[type="submit"]');
+  const progressBar = form.querySelector("#mediaUploadProgress");
+  const status = form.querySelector("#mediaUploadStatus");
+  let pendingConfirmation = null;
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!canEditModule("media")) return toast("Your role does not have editing permission for this section.", "error");
+
+    const file = form.elements.file.files?.[0];
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const allowedExtensions = /\.(?:jpe?g|png|webp)$/i;
+    if (!pendingConfirmation) {
+      if (!file) return toast("Choose an image to upload.", "error");
+      if (file.size < 1 || file.size > 10 * 1024 * 1024) {
+        status.textContent = "Choose an image no larger than 10 MB.";
+        status.className = "small text-danger";
+        return;
+      }
+      if ((file.type && !allowedTypes.has(file.type)) || !allowedExtensions.test(file.name)) {
+        status.textContent = "Only JPEG, PNG and WebP images are supported.";
+        status.className = "small text-danger";
+        return;
+      }
+    }
+
+    submitButton.disabled = true;
+    status.textContent = "Preparing secure upload…";
+    status.className = "small";
+
+    try {
+      const token = await currentUser.getIdToken();
+      if (!pendingConfirmation) {
+        const signed = await requestMediaApi("/api/media-sign-upload", token);
+        const uploadUrl = new URL(signed.uploadUrl);
+        const expectedPath = `/v1_1/${signed.cloudName}/image/upload`;
+        if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "api.cloudinary.com" || uploadUrl.pathname !== expectedPath) {
+          throw new Error("The image upload service returned an invalid upload address.");
+        }
+
+        form.elements.file.disabled = true;
+        status.textContent = "Uploading image…";
+        await uploadToCloudinary(file, signed, (percent) => {
+          progressBar.style.width = `${percent}%`;
+          progressBar.textContent = `${percent}%`;
+          progressBar.setAttribute("aria-valuenow", String(percent));
+        });
+        pendingConfirmation = signed;
+      }
+
+      status.textContent = "Verifying and saving image details…";
+      const saved = await requestMediaApi("/api/media-confirm-upload", token, {
+        operationId: pendingConfirmation.operationId,
+        publicId: pendingConfirmation.signedParams.public_id,
+        uploadNonce: pendingConfirmation.uploadNonce,
+        timestamp: pendingConfirmation.signedParams.timestamp,
+        title: form.elements.title.value.trim(),
+        description: form.elements.description.value.trim(),
+        published: form.elements.published.checked
+      });
+      await logActivity("uploaded", "media", saved.resourceId);
+      toast("Photo uploaded and saved.");
+      instance.hide();
+    } catch (error) {
+      status.textContent = error.message || "The image could not be uploaded.";
+      status.className = "small text-danger";
+      submitButton.disabled = false;
+      submitButton.textContent = pendingConfirmation ? "Retry save" : "Upload photo";
+      form.elements.file.disabled = Boolean(pendingConfirmation);
+    }
+  });
+
+  modal.addEventListener("hidden.bs.modal", () => modal.remove(), { once: true });
+  instance.show();
+}
+
+async function requestMediaApi(endpoint, token, body) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(body || {})
+  });
+  let result;
+  try {
+    result = await response.json();
+  } catch {
+    throw new Error("The media service returned an invalid response.");
+  }
+  if (!response.ok || result?.success !== true) {
+    throw new Error(result?.error || "The media request failed.");
+  }
+  return result;
+}
+
+function uploadToCloudinary(file, signed, onProgress) {
+  return new Promise((resolve, reject) => {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries(signed.signedParams || {})) {
+      formData.append(key, String(value));
+    }
+    formData.append("api_key", signed.apiKey);
+    formData.append("signature", signed.signature);
+    formData.append("file", file);
+
+    const request = new XMLHttpRequest();
+    request.open("POST", signed.uploadUrl);
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener("load", () => {
+      let result;
+      try {
+        result = JSON.parse(request.responseText);
+      } catch {
+        reject(new Error("Cloudinary returned an invalid upload response."));
+        return;
+      }
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(result?.error?.message || "Cloudinary could not accept this image."));
+        return;
+      }
+      resolve(result);
+    });
+    request.addEventListener("error", () => reject(new Error("The image upload was interrupted. Check your connection and retry.")));
+    request.addEventListener("abort", () => reject(new Error("The image upload was cancelled.")));
+    request.send(formData);
+  });
+}
+
 function openEditor(module, id) {
   if (!canEditModule(module)) return toast("Your role does not have editing permission for this section.", "error");
   const definition = definitions[module];
   const row = id ? cache[module]?.[id] || {} : {};
+  if (module === "media" && row.pendingDeletion === true) return toast("This image is being deleted and cannot be edited.", "error");
+  const cloudinaryManaged = module === "media" && typeof row.cloudinaryPublicId === "string";
+  const fields = definition.fields.filter((field) => !cloudinaryManaged || !["type", "url"].includes(field.key));
   const form = document.createElement("form");
   form.id = "recordForm";
-  form.innerHTML = definition.fields.map((field) => {
+  form.innerHTML = `${cloudinaryManaged ? `<div class="notice info mb-3">Cloudinary image URL and type are managed by the upload service.</div>` : ""}${fields.map((field) => {
     const value = row[field.key] ?? (field.key === "published" && module === "announcements" && !id ? true : "");
     if (field.type === "checkbox") return `<div class="form-check mb-3"><input class="form-check-input" type="checkbox" id="f_${field.key}" name="${field.key}" ${value === true ? "checked" : ""}><label class="form-check-label form-label" for="f_${field.key}">${escapeHtml(field.label)}</label></div>`;
     if (field.type === "textarea") return `<div class="mb-3"><label class="form-label" for="f_${field.key}">${escapeHtml(field.label)}</label><textarea class="form-control" id="f_${field.key}" name="${field.key}" rows="3" ${field.required ? "required" : ""}>${escapeHtml(value)}</textarea></div>`;
     if (field.type === "select") return `<div class="mb-3"><label class="form-label" for="f_${field.key}">${escapeHtml(field.label)}</label><select class="form-select" id="f_${field.key}" name="${field.key}">${field.options.map((option) => `<option ${String(value) === option ? "selected" : ""}>${escapeHtml(option)}</option>`).join("")}</select></div>`;
     return `<div class="mb-3"><label class="form-label" for="f_${field.key}">${escapeHtml(field.label)}</label><input class="form-control" id="f_${field.key}" name="${field.key}" type="${field.type || "text"}" value="${escapeHtml(value)}" ${field.required ? "required" : ""}></div>`;
-  }).join("");
+  }).join("")}`;
 
   const modal = document.createElement("div");
   modal.className = "modal fade";
@@ -408,8 +558,9 @@ function openEditor(module, id) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!canEditModule(module)) return toast("Your role does not have editing permission for this section.", "error");
+    if (module === "media" && id && cache[module]?.[id]?.pendingDeletion === true) return toast("This image is being deleted and cannot be edited.", "error");
     const data = {};
-    for (const field of definition.fields) {
+    for (const field of fields) {
       const input = form.elements[field.key];
       data[field.key] = field.type === "checkbox" ? input.checked : input.value.trim();
       if (field.type === "number" && data[field.key] !== "") data[field.key] = Number(data[field.key]);
@@ -443,9 +594,16 @@ function openEditor(module, id) {
 
 async function deleteRecord(module, id) {
   if (!canEditModule(module)) return toast("Your role does not have editing permission for this section.", "error");
-  if (!window.confirm("Permanently delete this record?")) return;
+  const item = cache[module]?.[id];
+  const cloudinaryManaged = module === "media" && typeof item?.cloudinaryPublicId === "string";
+  if (!window.confirm(item?.pendingDeletion ? "Retry deletion of this Cloudinary image?" : "Permanently delete this record?")) return;
   try {
-    await remove(ref(database, `${definitions[module].path}/${id}`));
+    if (cloudinaryManaged) {
+      const token = await currentUser.getIdToken();
+      await requestMediaApi("/api/media-delete", token, { resourceId: id });
+    } else {
+      await remove(ref(database, `${definitions[module].path}/${id}`));
+    }
     await logActivity("deleted", module, id);
     toast("Record deleted.");
   } catch (error) {

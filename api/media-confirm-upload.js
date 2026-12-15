@@ -292,14 +292,39 @@ function getErrorDetails(error) {
   };
 }
 
+/*
+ * FIX:
+ * Cloudinary's SDK may return "Resource not found"
+ * without exposing an HTTP 404 status.
+ *
+ * Recognize that message so findCloudinaryAsset()
+ * continues to the folder-prefixed public ID candidate.
+ */
 function isCloudinaryNotFound(error) {
   const details = getErrorDetails(error);
+
+  const messages = [
+    error?.message,
+    error?.error?.message,
+    error?.response?.error?.message,
+    error?.response?.body?.error?.message,
+    details.errorMessage,
+    details.nestedError?.message
+  ];
+
+  const isNotFoundMessage = messages.some(
+    (message) =>
+      typeof message === "string" &&
+      /resource\s+not\s+found|not\s+found/i.test(message)
+  );
 
   return (
     Number(details.httpCode) === 404 ||
     Number(error?.http_code) === 404 ||
     Number(error?.statusCode) === 404 ||
-    Number(error?.status) === 404
+    Number(error?.status) === 404 ||
+    Number(error?.response?.status) === 404 ||
+    isNotFoundMessage
   );
 }
 

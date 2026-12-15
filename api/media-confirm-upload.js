@@ -238,17 +238,75 @@ function respondError(res, error) {
   });
 }
 
+function getErrorDetails(error) {
+  const nested =
+    error?.error ||
+    error?.response?.error ||
+    error?.response?.body?.error ||
+    null;
+
+  const messageCandidates = [
+    error?.message,
+    error?.error?.message,
+    error?.response?.error?.message,
+    error?.response?.body?.error?.message
+  ];
+
+  const codeCandidates = [
+    error?.code,
+    error?.error?.code,
+    error?.response?.error?.code
+  ];
+
+  const message = messageCandidates.find(
+    (value) => typeof value === "string" && value.length
+  );
+
+  const code = codeCandidates.find(
+    (value) =>
+      typeof value === "string" ||
+      typeof value === "number"
+  );
+
+  return {
+    errorName: error?.name || "UnknownError",
+    errorCode: code ?? "unavailable",
+    errorMessage: message
+      ? message.slice(0, 500)
+      : "No error message",
+    httpCode:
+      error?.http_code ??
+      error?.statusCode ??
+      error?.status ??
+      error?.response?.status ??
+      null,
+    nestedError: nested && typeof nested === "object"
+      ? {
+          message:
+            typeof nested.message === "string"
+              ? nested.message.slice(0, 300)
+              : undefined,
+          code: nested.code
+        }
+      : null
+  };
+}
+
 function isCloudinaryNotFound(error) {
+  const details = getErrorDetails(error);
+
   return (
-    error?.http_code === 404 ||
-    error?.statusCode === 404 ||
-    error?.status === 404
+    Number(details.httpCode) === 404 ||
+    Number(error?.http_code) === 404 ||
+    Number(error?.statusCode) === 404 ||
+    Number(error?.status) === 404
   );
 }
 
 async function findCloudinaryAsset(
   cloudinary,
-  operationId
+  operationId,
+  requestId
 ) {
   const possiblePublicIds = [
     operationId,
@@ -271,7 +329,23 @@ async function findCloudinaryAsset(
       if (asset && typeof asset === "object") {
         return asset;
       }
+
+      throw new Error(
+        "Cloudinary returned an empty resource response"
+      );
+
     } catch (error) {
+      const details = getErrorDetails(error);
+
+      console.error(
+        "Cloudinary resource lookup diagnostic:",
+        {
+          requestId,
+          candidate,
+          ...details
+        }
+      );
+
       if (isCloudinaryNotFound(error)) {
         lastNotFoundError = error;
         continue;
@@ -314,7 +388,12 @@ async function cleanupAsset(
       result?.result === "ok" ||
       result?.result === "not found"
     );
-  } catch {
+  } catch (error) {
+    console.error(
+      "Cloudinary asset cleanup diagnostic:",
+      getErrorDetails(error)
+    );
+
     return false;
   }
 }
@@ -330,15 +409,7 @@ function logDiagnostic(
     {
       requestId,
       stage,
-      errorName: error?.name || "UnknownError",
-      errorCode:
-        typeof error?.code === "string"
-          ? error.code
-          : "unavailable",
-      errorMessage:
-        typeof error?.message === "string"
-          ? error.message.slice(0, 300)
-          : "No error message",
+      ...getErrorDetails(error),
       ...extra
     }
   );
@@ -362,6 +433,7 @@ export default async function handler(req, res) {
   let ownedAssetVerified = false;
   let databaseTransactionStarted = false;
   let stage = "authorization";
+  let operationId = null;
 
   try {
     const user = await requireMediaAuthorization(req);
@@ -371,15 +443,14 @@ export default async function handler(req, res) {
     const body = parseBody(req);
     const metadata = validateMetadata(body);
 
-    const operationId = String(
-      body.operationId || ""
-    );
+    operationId = String(body.operationId || "");
 
     const uploadNonce = String(
       body.uploadNonce || ""
     );
 
     const timestamp = Number(body.timestamp);
+
     const suppliedPublicId = String(
       body.publicId || ""
     );
@@ -410,8 +481,7 @@ export default async function handler(req, res) {
 
     stage = "cloudinary_initialization";
 
-    const { cloudName } =
-      getPublicCloudinaryConfig();
+    const { cloudName } = getPublicCloudinaryConfig();
 
     cloudinary = configureCloudinary();
 
@@ -419,7 +489,8 @@ export default async function handler(req, res) {
 
     const asset = await findCloudinaryAsset(
       cloudinary,
-      operationId
+      operationId,
+      requestId
     );
 
     actualPublicId = asset.public_id;
@@ -435,7 +506,7 @@ export default async function handler(req, res) {
       asset?.format || ""
     ).toLowerCase();
 
-    const validAsset =
+    const validPublicId =
       asset?.public_id === operationId ||
       asset?.public_id ===
         `${CLOUDINARY_FOLDER}/${operationId}`;
@@ -448,7 +519,7 @@ export default async function handler(req, res) {
     );
 
     if (
-      !validAsset ||
+      !validPublicId ||
       asset?.resource_type !== "image" ||
       typeof asset?.asset_id !== "string" ||
       !asset.asset_id ||
@@ -464,12 +535,18 @@ export default async function handler(req, res) {
       logDiagnostic(
         requestId,
         stage,
-        new Error("Cloudinary asset verification failed"),
+        new Error(
+          "Cloudinary asset verification failed"
+        ),
         {
           operationId,
           publicId: actualPublicId,
-          folder: asset?.asset_folder || asset?.folder || null,
-          resourceType: asset?.resource_type || null
+          folder:
+            asset?.asset_folder ||
+            asset?.folder ||
+            null,
+          resourceType:
+            asset?.resource_type || null
         }
       );
 
@@ -501,8 +578,13 @@ export default async function handler(req, res) {
         logDiagnostic(
           requestId,
           stage,
-          new Error("Rejected asset cleanup failed"),
-          { operationId, publicId: actualPublicId }
+          new Error(
+            "Rejected asset cleanup failed"
+          ),
+          {
+            operationId,
+            publicId: actualPublicId
+          }
         );
       }
 
@@ -543,6 +625,7 @@ export default async function handler(req, res) {
     );
 
     stage = "firebase_resource_transaction";
+
     databaseTransactionStarted = true;
 
     const result = await resourceRef.transaction(
@@ -598,17 +681,15 @@ export default async function handler(req, res) {
       stage,
       error,
       {
-        operationId:
-          typeof actualPublicId === "string"
-            ? actualPublicId
-            : undefined
+        operationId: operationId || undefined,
+        publicId: actualPublicId || undefined
       }
     );
 
     /*
-     * Do not delete the Cloudinary asset after a Firebase
-     * transaction has started. The transaction may have
-     * committed even if its response failed.
+     * Do not remove the Cloudinary image if a Firebase
+     * transaction has started. Its final commit status
+     * may be unknown if the network request failed.
      */
     if (
       ownedAssetVerified &&
@@ -622,14 +703,6 @@ export default async function handler(req, res) {
       );
 
       if (!cleaned) {
-        console.error(
-          "Media asset cleanup failed.",
-          {
-            requestId,
-            publicId: actualPublicId
-          }
-        );
-
         return res.status(502).json({
           success: false,
           error:

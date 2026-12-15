@@ -205,6 +205,23 @@ export async function requireMediaAuthorization(req) {
   try {
     return await authorizeMediaRequest(req);
   } catch (error) {
+    if (typeof error?.code === "string" && error.code.startsWith("auth/")) {
+      const requestReference =
+        req?.headers?.["x-vercel-id"] || req?.headers?.["x-request-id"];
+      const safeCode = /^auth\/[a-z0-9-]+$/.test(error.code)
+        ? error.code
+        : "auth/unknown";
+      const safeReference =
+        typeof requestReference === "string" &&
+        /^[A-Za-z0-9._:-]{1,128}$/.test(requestReference)
+          ? requestReference
+          : "unavailable";
+      console.error("Firebase ID token verification failed.", {
+        code: safeCode,
+        requestId: safeReference
+      });
+    }
+
     if (error?.code === "auth/id-token-expired") {
       throw new MediaAuthError(
         "Firebase ID token has expired",

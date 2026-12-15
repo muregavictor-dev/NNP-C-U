@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { getApps } from "firebase-admin/app";
 import { getDatabase } from "firebase-admin/database";
 import {
@@ -151,7 +152,18 @@ async function cleanupAsset(cloudinary, publicId) {
   }
 }
 
+function setRequestId(req, res) {
+  const vercelId = req.headers["x-vercel-id"];
+  const requestId =
+    typeof vercelId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(vercelId)
+      ? vercelId
+      : randomUUID();
+  res.setHeader("X-Request-ID", requestId);
+  return requestId;
+}
+
 export default async function handler(req, res) {
+  const requestId = setRequestId(req, res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({
@@ -290,7 +302,7 @@ export default async function handler(req, res) {
     if (ownedAssetVerified && publicId && cloudinary) {
       const cleaned = await cleanupAsset(cloudinary, publicId);
       if (!cleaned) {
-        console.error("Image upload confirmation failed; asset cleanup is required.", publicId);
+        console.error("Image upload confirmation failed; asset cleanup is required.", requestId);
         return res.status(502).json({
           success: false,
           error: "Could not save the image record; asset cleanup is required",
@@ -300,7 +312,7 @@ export default async function handler(req, res) {
       }
     }
 
-    console.error("Image upload confirmation failed.", error?.code || error?.name);
+    console.error("Image upload confirmation failed.", requestId);
     return respondError(res, error);
   }
 }

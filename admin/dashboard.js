@@ -390,108 +390,453 @@ function openMediaUpload() {
 
   const form = document.createElement("form");
   form.id = "mediaUploadForm";
-  form.innerHTML = `<div class="mb-3"><label class="form-label" for="mediaUploadFile">Image file</label><input class="form-control" id="mediaUploadFile" name="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required><div class="form-text">JPEG, PNG or WebP; maximum 10 MB.</div></div><div class="mb-3"><label class="form-label" for="mediaUploadTitle">Title</label><input class="form-control" id="mediaUploadTitle" name="title" maxlength="160" required></div><div class="mb-3"><label class="form-label" for="mediaUploadDescription">Description</label><textarea class="form-control" id="mediaUploadDescription" name="description" rows="3" maxlength="2000"></textarea></div><div class="form-check mb-3"><input class="form-check-input" id="mediaUploadPublished" name="published" type="checkbox"><label class="form-check-label" for="mediaUploadPublished">Publish on the public gallery</label></div><div class="progress mb-2" role="progressbar" aria-label="Image upload progress" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="mediaUploadProgress" style="width:0%">0%</div></div><div id="mediaUploadStatus" class="small" role="status" aria-live="polite"></div>`;
+  form.innerHTML = `<div class="mb-3"><div class="form-label">Choose photographs</div><div class="d-flex flex-wrap gap-2"><button class="btn btn-sm btn-outline-success" id="chooseMediaFiles" type="button">Choose Images</button><button class="btn btn-sm btn-outline-success" id="chooseMediaFolder" type="button">Select Folder</button></div><input class="d-none" id="mediaUploadFiles" type="file" accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple><input class="d-none" id="mediaUploadFolder" type="file" accept="image/jpeg,image/jpg,image/png,image/webp,.jpg,.jpeg,.png,.webp" webkitdirectory directory multiple><div class="form-text" id="mediaFolderHelp">JPEG, JPG, PNG and WebP; maximum 10 MiB per image. Choose a folder or select individual images.</div></div><div class="card mb-3"><div class="card-body py-2"><strong>Selected folder</strong><div id="mediaFolderName" class="small text-body-secondary">No folder selected</div><div id="mediaBatchCounts" class="small mt-1" aria-live="polite">No images selected.</div></div></div><div class="row g-3 mb-3"><div class="col-12 col-md-5"><label class="form-label" for="mediaBatchTitle">Batch title</label><input class="form-control" id="mediaBatchTitle" maxlength="160"><div class="form-text">Used to suggest individual photo titles.</div></div><div class="col-12 col-md-7"><label class="form-label" for="mediaUploadDescription">Common description</label><textarea class="form-control" id="mediaUploadDescription" name="description" rows="2" maxlength="2000"></textarea></div></div><div class="form-check mb-3"><input class="form-check-input" id="mediaUploadPublished" type="checkbox"><label class="form-check-label" for="mediaUploadPublished">Publish selected photos on the public gallery</label><div class="form-text">Each photo inherits this setting unless changed individually.</div></div><div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2"><span class="form-label mb-0">Review selected images</span><div class="d-flex gap-2"><button class="btn btn-sm btn-outline-danger" id="cancelMediaBatch" type="button" hidden>Cancel remaining uploads</button><button class="btn btn-sm btn-outline-secondary" id="retryMediaBatch" type="button" hidden>Retry failed uploads</button></div></div><div id="mediaRejectedFiles" class="small mb-2" aria-live="polite"></div><div id="mediaBatchList" class="mb-3" style="max-height:45vh;overflow-y:auto"></div><div class="d-flex justify-content-between small mb-1"><span>Overall batch progress</span><span id="mediaBatchProgressLabel">0%</span></div><div class="progress mb-2" role="progressbar" aria-label="Overall image batch progress" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" id="mediaBatchProgress" style="width:0%">0%</div></div><div id="mediaUploadStatus" class="small" role="status" aria-live="polite"></div>`;
 
   const modal = document.createElement("div");
   modal.className = "modal fade";
   modal.tabIndex = -1;
-  modal.innerHTML = `<div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title fs-6">Upload photo</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"></div><div class="modal-footer"><button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Cancel</button><button class="btn btn-sm btn-green" type="submit" form="mediaUploadForm">Upload photo</button></div></div></div>`;
+  modal.innerHTML = `<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-xl"><div class="modal-content"><div class="modal-header"><h5 class="modal-title fs-6">Upload photographs</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"></div><div class="modal-footer"><button type="button" class="btn btn-sm btn-light" data-bs-dismiss="modal">Close</button><button class="btn btn-sm btn-green" id="startMediaBatch" type="submit" form="mediaUploadForm">Start Upload</button></div></div></div>`;
   modal.querySelector(".modal-body").append(form);
   document.body.append(modal);
   const instance = new bootstrap.Modal(modal);
-  const submitButton = modal.querySelector('button[type="submit"]');
-  const progressBar = form.querySelector("#mediaUploadProgress");
+  const fileInput = form.querySelector("#mediaUploadFiles");
+  const folderInput = form.querySelector("#mediaUploadFolder");
+  const fileButton = form.querySelector("#chooseMediaFiles");
+  const folderButton = form.querySelector("#chooseMediaFolder");
+  const batchTitleInput = form.querySelector("#mediaBatchTitle");
+  const publishedInput = form.querySelector("#mediaUploadPublished");
+  const batchList = form.querySelector("#mediaBatchList");
+  const rejectedHost = form.querySelector("#mediaRejectedFiles");
+  const counts = form.querySelector("#mediaBatchCounts");
+  const folderNameHost = form.querySelector("#mediaFolderName");
+  const overallProgress = form.querySelector("#mediaBatchProgress");
+  const overallProgressLabel = form.querySelector("#mediaBatchProgressLabel");
   const status = form.querySelector("#mediaUploadStatus");
-  let pendingConfirmation = null;
+  const startButton = modal.querySelector("#startMediaBatch");
+  const closeButtons = modal.querySelectorAll('[data-bs-dismiss="modal"]');
+  const cancelButton = form.querySelector("#cancelMediaBatch");
+  const retryButton = form.querySelector("#retryMediaBatch");
+  const allowedTypes = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+  const allowedExtensions = /\.(?:jpe?g|png|webp)$/i;
+  const maxFileSizeBytes = 10 * 1024 * 1024;
+  let batch = [];
+  let rejected = [];
+  let folderLabel = "No folder selected";
+  let nextItemId = 0;
+  let nextSequence = 1;
+  let running = false;
+  let cancelRequested = false;
+  let currentQueue = null;
+
+  if (!("webkitdirectory" in folderInput)) {
+    folderButton.disabled = true;
+    form.querySelector("#mediaFolderHelp").textContent =
+      "Folder selection is not supported by this browser. Choose images instead. JPEG, JPG, PNG and WebP; maximum 10 MiB per image.";
+  }
+
+  function getFileError(file) {
+    if (!file || file.size < 1) return "Empty files are not supported.";
+    if (file.size > maxFileSizeBytes) return "Exceeds the 10 MiB per-image limit.";
+    if ((file.type && !allowedTypes.has(file.type)) || !allowedExtensions.test(file.name)) {
+      return "Unsupported format; choose JPEG, JPG, PNG or WebP.";
+    }
+    return "";
+  }
+
+  function makeTitle(base, sequence) {
+    const suffix = ` (${String(sequence).padStart(2, "0")})`;
+    return `${base.slice(0, Math.max(1, 160 - suffix.length)).trimEnd()}${suffix}`;
+  }
+
+  function refreshOverallProgress() {
+    const total = batch.length;
+    const completed = batch.filter((item) =>
+      ["success", "failed", "cancelled"].includes(item.state)
+    ).length;
+    const activeProgress = batch
+      .filter((item) => ["uploading", "confirming"].includes(item.state))
+      .reduce((sum, item) => sum + item.progress / 100, 0);
+    const percent = total
+      ? Math.min(100, Math.round(((completed + activeProgress) / total) * 100))
+      : 0;
+    overallProgress.style.width = `${percent}%`;
+    overallProgress.textContent = `${percent}%`;
+    overallProgress.setAttribute("aria-valuenow", String(percent));
+    overallProgressLabel.textContent = `${percent}%`;
+  }
+
+  function refreshControls() {
+    const queued = batch.some((item) => item.state === "queued");
+    const retryable = batch.some((item) => ["failed", "cancelled"].includes(item.state));
+    fileButton.disabled = running;
+    folderButton.disabled = running || !("webkitdirectory" in folderInput);
+    fileInput.disabled = running;
+    folderInput.disabled = running;
+    batchTitleInput.disabled = running;
+    form.elements.description.disabled = running;
+    publishedInput.disabled = running;
+    form.querySelectorAll("[data-media-title], [data-media-published], [data-remove-media]")
+      .forEach((input) => { input.disabled = running; });
+    closeButtons.forEach((button) => { button.disabled = running; });
+    startButton.disabled = running || !queued;
+    startButton.textContent = running ? "Uploading…" : "Start Upload";
+    cancelButton.hidden = !running;
+    cancelButton.disabled = !currentQueue?.length;
+    retryButton.hidden = running || !retryable;
+    retryButton.disabled = !retryable;
+  }
+
+  function refreshCounts() {
+    const selected = batch.length + rejected.length;
+    const successful = batch.filter((item) => item.state === "success").length;
+    const failed = batch.filter((item) => item.state === "failed").length;
+    const cancelled = batch.filter((item) => item.state === "cancelled").length;
+    counts.textContent = selected
+      ? `${selected} selected · ${batch.length} valid · ${rejected.length} rejected · ${successful} successful · ${failed} failed · ${cancelled} cancelled`
+      : "No images selected.";
+    folderNameHost.textContent = folderLabel;
+    rejectedHost.innerHTML = rejected.length
+      ? `<div class="text-danger"><strong>Rejected files (${rejected.length})</strong><ul class="mb-0">${rejected.map((item) => `<li>${escapeHtml(item.name)} — ${escapeHtml(item.reason)}</li>`).join("")}</ul></div>`
+      : "";
+    refreshOverallProgress();
+  }
+
+  function renderBatch() {
+    batchList.innerHTML = batch.length
+      ? batch.map((item) => {
+        const statusText = {
+          queued: "Ready",
+          uploading: "Uploading",
+          confirming: "Verifying and saving",
+          success: "Saved",
+          failed: "Failed",
+          cancelled: "Cancelled"
+        }[item.state];
+        const progressClass = item.state === "success"
+          ? "bg-success"
+          : item.state === "failed"
+            ? "bg-danger"
+            : item.state === "cancelled"
+              ? "bg-secondary"
+              : "";
+        return `<article class="card mb-2" data-media-item="${item.id}"><div class="card-body p-2"><div class="row g-2 align-items-center"><div class="col-4 col-sm-3 col-md-2"><img class="img-fluid rounded" src="${escapeHtml(item.previewUrl)}" alt="${escapeHtml(item.file.name)}" loading="lazy"></div><div class="col-8 col-sm-9 col-md-10"><div class="d-flex align-items-start justify-content-between gap-2"><div class="small text-break"><strong>${escapeHtml(item.file.name)}</strong><div class="text-body-secondary">${escapeHtml(item.relativePath || "Selected image")} · ${(item.file.size / (1024 * 1024)).toFixed(2)} MiB</div></div><button class="btn btn-sm btn-outline-danger" data-remove-media="${item.id}" type="button" aria-label="Remove ${escapeHtml(item.file.name)}" ${item.state === "success" ? "hidden" : ""}>Remove</button></div><label class="form-label small mt-2 mb-1" for="mediaTitle${item.id}">Photo title</label><input class="form-control form-control-sm" id="mediaTitle${item.id}" data-media-title="${item.id}" value="${escapeHtml(item.title)}" maxlength="160"><div class="form-check mt-2"><input class="form-check-input" id="mediaPublished${item.id}" data-media-published="${item.id}" type="checkbox" ${item.published ? "checked" : ""}><label class="form-check-label small" for="mediaPublished${item.id}">Publish this photo</label></div><div class="d-flex justify-content-between small mt-2"><span data-media-status="${item.id}">${statusText}</span><span data-media-percent="${item.id}">${item.progress}%</span></div><div class="progress" role="progressbar" aria-label="Upload progress for ${escapeHtml(item.file.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${item.progress}"><div class="progress-bar ${progressClass}" data-media-progress="${item.id}" style="width:${item.progress}%"></div></div>${item.error ? `<div class="small text-danger mt-1" data-media-error="${item.id}">${escapeHtml(item.error)}</div>` : ""}</div></div></div></article>`;
+      }).join("")
+      : `<div class="empty">Choose images or select a folder to review its photographs.</div>`;
+
+    batchList.querySelectorAll("[data-media-title]").forEach((input) => {
+      input.addEventListener("input", () => {
+        const item = batch.find((entry) => entry.id === Number(input.dataset.mediaTitle));
+        if (item) {
+          item.title = input.value;
+          item.titleTouched = true;
+        }
+      });
+    });
+    batchList.querySelectorAll("[data-media-published]").forEach((input) => {
+      input.addEventListener("change", () => {
+        const item = batch.find((entry) => entry.id === Number(input.dataset.mediaPublished));
+        if (item) {
+          item.published = input.checked;
+          item.publishedTouched = true;
+        }
+      });
+    });
+    batchList.querySelectorAll("[data-remove-media]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const index = batch.findIndex((entry) => entry.id === Number(button.dataset.removeMedia));
+        if (index < 0 || running) return;
+        URL.revokeObjectURL(batch[index].previewUrl);
+        batch.splice(index, 1);
+        renderBatch();
+      });
+    });
+    refreshCounts();
+    refreshControls();
+  }
+
+  function updateItemProgress(item, percent) {
+    item.progress = Math.max(0, Math.min(100, Math.round(percent)));
+    const row = batchList.querySelector(`[data-media-item="${item.id}"]`);
+    row?.querySelector(`[data-media-progress="${item.id}"]`)?.style.setProperty("width", `${item.progress}%`);
+    const bar = row?.querySelector(`[data-media-progress="${item.id}"]`);
+    bar?.setAttribute("aria-valuenow", String(item.progress));
+    const percentLabel = row?.querySelector(`[data-media-percent="${item.id}"]`);
+    if (percentLabel) percentLabel.textContent = `${item.progress}%`;
+    refreshOverallProgress();
+  }
+
+  function addSelection(fileList, fromFolder) {
+    if (running) return;
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const roots = [...new Set(files.map((file) => file.webkitRelativePath?.split("/")[0]).filter(Boolean))];
+    const selectedName = fromFolder
+      ? roots.length === 1 ? roots[0] : "Selected folder"
+      : roots.length === 1 ? roots[0] : "Selected images";
+    folderLabel = folderLabel === "No folder selected" || folderLabel === selectedName
+      ? selectedName
+      : "Multiple folders or selections";
+
+    if (!batchTitleInput.value.trim()) {
+      batchTitleInput.value = selectedName === "Selected images" ? "Photo batch" : selectedName;
+    }
+    const baseTitle = batchTitleInput.value.trim() || "Photo batch";
+    const inheritedPublished = publishedInput.checked;
+    files.forEach((file) => {
+      const reason = getFileError(file);
+      if (reason) {
+        rejected.push({ name: file.webkitRelativePath || file.name, reason });
+        return;
+      }
+      batch.push({
+        id: nextItemId++,
+        sequence: nextSequence++,
+        file,
+        relativePath: file.webkitRelativePath || "",
+        previewUrl: URL.createObjectURL(file),
+        title: makeTitle(baseTitle, nextSequence - 1),
+        titleTouched: false,
+        published: inheritedPublished,
+        publishedTouched: false,
+        state: "queued",
+        progress: 0,
+        pendingConfirmation: null,
+        error: ""
+      });
+    });
+    renderBatch();
+  }
+
+  function updateSuggestedTitles() {
+    const baseTitle = batchTitleInput.value.trim() || "Photo batch";
+    batch.forEach((item) => {
+      if (item.titleTouched) return;
+      item.title = makeTitle(baseTitle, item.sequence);
+      const input = batchList.querySelector(`[data-media-title="${item.id}"]`);
+      if (input) input.value = item.title;
+    });
+  }
+
+  async function uploadItem(item) {
+    item.state = "uploading";
+    item.error = "";
+    renderBatch();
+    try {
+      const validationError = getFileError(item.file);
+      if (validationError) throw new Error(validationError);
+      const token = await currentUser.getIdToken();
+      if (!item.pendingConfirmation) {
+        const signed = await requestMediaApi("/api/media-sign-upload", token);
+        const uploadUrl = new URL(signed.uploadUrl);
+        const expectedPath = `/v1_1/${signed.cloudName}/image/upload`;
+        if (
+          uploadUrl.protocol !== "https:" ||
+          uploadUrl.hostname !== "api.cloudinary.com" ||
+          uploadUrl.pathname !== expectedPath
+        ) {
+          throw new Error("The image upload service returned an invalid upload address.");
+        }
+
+        await uploadToCloudinary(item.file, signed, (percent) => updateItemProgress(item, percent));
+        item.pendingConfirmation = signed;
+      }
+
+      item.state = "confirming";
+      renderBatch();
+      const saved = await requestMediaApi("/api/media-confirm-upload", token, {
+        operationId: item.pendingConfirmation.operationId,
+        publicId: item.pendingConfirmation.signedParams.public_id,
+        uploadNonce: item.pendingConfirmation.uploadNonce,
+        timestamp: item.pendingConfirmation.signedParams.timestamp,
+        title: item.title.trim(),
+        description: form.elements.description.value.trim(),
+        published: item.published
+      });
+      await logActivity("uploaded", "media", saved.resourceId);
+      item.state = "success";
+      item.progress = 100;
+      item.pendingConfirmation = null;
+    } catch (error) {
+      item.state = "failed";
+      item.error = error.message || "The image could not be uploaded.";
+    }
+    renderBatch();
+  }
+
+  async function runBatch(items) {
+    if (running || !items.length) return;
+    running = true;
+    cancelRequested = false;
+    currentQueue = items.slice();
+    refreshControls();
+    const workers = Array.from({ length: Math.min(3, currentQueue.length) }, async () => {
+      while (!cancelRequested) {
+        const item = currentQueue.shift();
+        if (!item) return;
+        await uploadItem(item);
+      }
+    });
+    await Promise.all(workers);
+    running = false;
+    currentQueue = null;
+    refreshControls();
+    refreshCounts();
+    const successful = batch.filter((item) => item.state === "success").length;
+    const failed = batch.filter((item) => item.state === "failed").length;
+    const cancelled = batch.filter((item) => item.state === "cancelled").length;
+    status.textContent = `${successful} saved · ${failed} failed · ${cancelled} cancelled.`;
+    status.className = failed ? "small text-danger" : "small text-success";
+    if (failed) toast(`Batch finished: ${successful} saved, ${failed} failed, ${cancelled} cancelled.`, "error");
+    else toast(`Batch finished: ${successful} photo${successful === 1 ? "" : "s"} saved${cancelled ? `, ${cancelled} cancelled` : ""}.`);
+  }
+
+  function cancelRemaining() {
+    if (!running || !currentQueue?.length) return;
+    cancelRequested = true;
+    currentQueue.forEach((item) => {
+      item.state = "cancelled";
+      item.error = "Cancelled before upload started.";
+    });
+    currentQueue.length = 0;
+    renderBatch();
+    status.textContent = "Remaining uploads cancelled. Current uploads will finish safely.";
+    status.className = "small";
+  }
+
+  fileButton.addEventListener("click", () => fileInput.click());
+  folderButton.addEventListener("click", () => folderInput.click());
+  fileInput.addEventListener("change", () => {
+    const files = Array.from(fileInput.files || []);
+    fileInput.value = "";
+    addSelection(files, false);
+  });
+  folderInput.addEventListener("change", () => {
+    const files = Array.from(folderInput.files || []);
+    folderInput.value = "";
+    addSelection(files, true);
+  });
+  batchTitleInput.addEventListener("input", updateSuggestedTitles);
+  publishedInput.addEventListener("change", () => {
+    batch.forEach((item) => {
+      if (item.publishedTouched) return;
+      item.published = publishedInput.checked;
+      const input = batchList.querySelector(`[data-media-published="${item.id}"]`);
+      if (input) input.checked = item.published;
+    });
+  });
+  cancelButton.addEventListener("click", cancelRemaining);
+  retryButton.addEventListener("click", () => {
+    const retryable = batch.filter((item) => ["failed", "cancelled"].includes(item.state));
+    retryable.forEach((item) => {
+      item.state = "queued";
+      item.error = "";
+      if (!item.pendingConfirmation) item.progress = 0;
+    });
+    renderBatch();
+    void runBatch(retryable);
+  });
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!canEditModule("media")) return toast("Your role does not have editing permission for this section.", "error");
-
-    const file = form.elements.file.files?.[0];
-    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
-    const allowedExtensions = /\.(?:jpe?g|png|webp)$/i;
-    if (!pendingConfirmation) {
-      if (!file) return toast("Choose an image to upload.", "error");
-      if (file.size < 1 || file.size > 10 * 1024 * 1024) {
-        status.textContent = "Choose an image no larger than 10 MB.";
-        status.className = "small text-danger";
-        return;
-      }
-      if ((file.type && !allowedTypes.has(file.type)) || !allowedExtensions.test(file.name)) {
-        status.textContent = "Only JPEG, PNG and WebP images are supported.";
-        status.className = "small text-danger";
-        return;
-      }
+    const queued = batch.filter((item) => item.state === "queued");
+    if (!queued.length) return toast("Choose at least one valid image to upload.", "error");
+    const invalidTitle = queued.find((item) => !item.title.trim() || item.title.trim().length > 160);
+    if (invalidTitle) {
+      batchList.querySelector(`[data-media-title="${invalidTitle.id}"]`)?.focus();
+      return toast("Each photo needs a title of 1 to 160 characters.", "error");
     }
-
-    submitButton.disabled = true;
-    status.textContent = "Preparing secure upload…";
+    if (form.elements.description.value.trim().length > 2000) {
+      return toast("The common description must be no more than 2000 characters.", "error");
+    }
+    status.textContent = "Starting secure uploads…";
     status.className = "small";
-
-    try {
-      const token = await currentUser.getIdToken();
-      if (!pendingConfirmation) {
-        const signed = await requestMediaApi("/api/media-sign-upload", token);
-        const uploadUrl = new URL(signed.uploadUrl);
-        const expectedPath = `/v1_1/${signed.cloudName}/image/upload`;
-        if (uploadUrl.protocol !== "https:" || uploadUrl.hostname !== "api.cloudinary.com" || uploadUrl.pathname !== expectedPath) {
-          throw new Error("The image upload service returned an invalid upload address.");
-        }
-
-        form.elements.file.disabled = true;
-        status.textContent = "Uploading image…";
-        await uploadToCloudinary(file, signed, (percent) => {
-          progressBar.style.width = `${percent}%`;
-          progressBar.textContent = `${percent}%`;
-          progressBar.setAttribute("aria-valuenow", String(percent));
-        });
-        pendingConfirmation = signed;
-      }
-
-      status.textContent = "Verifying and saving image details…";
-      const saved = await requestMediaApi("/api/media-confirm-upload", token, {
-        operationId: pendingConfirmation.operationId,
-        publicId: pendingConfirmation.signedParams.public_id,
-        uploadNonce: pendingConfirmation.uploadNonce,
-        timestamp: pendingConfirmation.signedParams.timestamp,
-        title: form.elements.title.value.trim(),
-        description: form.elements.description.value.trim(),
-        published: form.elements.published.checked
-      });
-      await logActivity("uploaded", "media", saved.resourceId);
-      toast("Photo uploaded and saved.");
-      instance.hide();
-    } catch (error) {
-      status.textContent = error.message || "The image could not be uploaded.";
-      status.className = "small text-danger";
-      submitButton.disabled = false;
-      submitButton.textContent = pendingConfirmation ? "Retry save" : "Upload photo";
-      form.elements.file.disabled = Boolean(pendingConfirmation);
-    }
+    await runBatch(queued);
   });
 
-  modal.addEventListener("hidden.bs.modal", () => modal.remove(), { once: true });
+  modal.addEventListener("hide.bs.modal", (event) => {
+    if (!running) return;
+    event.preventDefault();
+    cancelRemaining();
+  });
+  modal.addEventListener("hidden.bs.modal", () => {
+    batch.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    modal.remove();
+  }, { once: true });
+  renderBatch();
   instance.show();
 }
 
 async function requestMediaApi(endpoint, token, body) {
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(body || {})
-  });
+  const endpointName = endpoint.split("/").filter(Boolean).pop() || "media API";
+  let response;
+  try {
+    response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body || {})
+    });
+  } catch {
+    throw new Error(`${endpointName}: network request failed. Check your connection and retry.`);
+  }
+
+  const status = response.status;
+  const contentType = (response.headers.get("content-type") || "")
+    .split(";", 1)[0]
+    .trim()
+    .toLowerCase();
+  const responseType = /^[-a-z0-9.+]+\/[-a-z0-9.+]+$/.test(contentType)
+    ? contentType
+    : "unknown content type";
+  const referenceValue =
+    response.headers.get("x-request-id") || response.headers.get("x-vercel-id") || "";
+  const reference = /^[A-Za-z0-9._:-]{1,128}$/.test(referenceValue)
+    ? ` Reference: ${referenceValue}.`
+    : "";
+  let responseText;
+
+  try {
+    responseText = await response.text();
+  } catch {
+    throw new Error(`${endpointName}: could not read the response (${responseType}, HTTP ${status}).${reference}`);
+  }
+
+  if (!responseText.trim()) {
+    throw new Error(`${endpointName}: returned an empty response (${responseType}, HTTP ${status}).${reference}`);
+  }
+
+  const isHtml =
+    contentType === "text/html" ||
+    /^\s*(?:<!doctype\s+html|<html\b|<head\b|<body\b)/i.test(responseText);
+  if (isHtml) {
+    throw new Error(`${endpointName}: returned an HTML error page (${responseType}, HTTP ${status}).${reference}`);
+  }
+  if (contentType !== "application/json" && !contentType.endsWith("+json")) {
+    throw new Error(`${endpointName}: returned an unexpected response format (${responseType}, HTTP ${status}).${reference}`);
+  }
+
   let result;
   try {
-    result = await response.json();
+    result = JSON.parse(responseText);
   } catch {
-    throw new Error("The media service returned an invalid response.");
+    throw new Error(`${endpointName}: returned malformed JSON (${responseType}, HTTP ${status}).${reference}`);
   }
+
   if (!response.ok || result?.success !== true) {
-    throw new Error(result?.error || "The media request failed.");
+    const serverMessage =
+      status < 500 &&
+      typeof result?.error === "string" &&
+      result.error.length <= 240 &&
+      !/[\r\n]/.test(result.error)
+        ? result.error
+        : "";
+    const message = serverMessage || (status >= 500
+      ? "The server could not complete the request."
+      : "The request was not successful.");
+    throw new Error(`${endpointName}: ${message} (HTTP ${status}).${reference}`);
   }
   return result;
 }

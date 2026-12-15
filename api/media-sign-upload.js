@@ -32,6 +32,16 @@ async function getEnforcedUploadPreset(cloudinary) {
   return presetName;
 }
 
+function setRequestId(req, res) {
+  const vercelId = req.headers["x-vercel-id"];
+  const requestId =
+    typeof vercelId === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(vercelId)
+      ? vercelId
+      : randomUUID();
+  res.setHeader("X-Request-ID", requestId);
+  return requestId;
+}
+
 function respondError(res, error) {
   if (error instanceof MediaAuthError) {
     return sendMediaAuthError(res, error);
@@ -46,6 +56,7 @@ function respondError(res, error) {
 }
 
 export default async function handler(req, res) {
+  const requestId = setRequestId(req, res);
   if (req.method !== "POST") {
     res.setHeader("Allow", "POST");
     return res.status(405).json({
@@ -112,7 +123,7 @@ export default async function handler(req, res) {
       error?.message === "Cloudinary media upload preset is not configured" ||
       error?.message === "Cloudinary media upload preset is missing or is not signed"
     ) {
-      console.error("Media upload preset is missing or misconfigured.");
+      console.error("Media upload preset is missing or misconfigured.", requestId);
       return res.status(503).json({
         success: false,
         error: "Image uploads are not configured with a signed preset",
@@ -120,7 +131,7 @@ export default async function handler(req, res) {
       });
     }
 
-    console.error("Media upload signing failed.", error?.code || error?.name);
+    console.error("Media upload signing failed.", requestId);
     return respondError(res, error);
   }
 }
